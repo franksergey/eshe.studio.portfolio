@@ -1505,9 +1505,9 @@ main header {
   }
 
 .project-grid {
-  --project-photo-size: 22em;
+  --project-photo-size: 21em;
   --project-photo-size-small: 14em;
-  --project-layout-gap: 10em;
+  --project-layout-gap: 8em;
 
   position: relative;
   min-height: 100vh;
@@ -1778,6 +1778,7 @@ footer {
 }
 
 .tag {
+  display: block;
   margin-left: 1em;
   font-size: 0.8em;
   letter-spacing: 0.01em;
