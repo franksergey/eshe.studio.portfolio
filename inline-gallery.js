@@ -31,6 +31,18 @@ for (const gallery of galleries) {
   });
   gallery.append(indicators);
 
+  const showFrame = (index) => {
+    if (!images.length) return;
+    const nextIndex = (index + images.length) % images.length;
+    images.forEach((frame, frameIndex) => {
+      frame.style.visibility = frameIndex === nextIndex ? 'visible' : 'hidden';
+    });
+    activeFrame = images[nextIndex];
+    dots.forEach((dot, dotIndex) => dot.classList.toggle('is-active', dotIndex === nextIndex));
+    alignCaption(activeFrame);
+    resizeMobileGallery(activeFrame);
+  };
+
   // Keep the caption in normal flow for layout, but visually align it with
   // the currently displayed image inside the gallery frame.
   const alignCaption = (frame) => {
@@ -60,31 +72,55 @@ for (const gallery of galleries) {
   if (activeFrame?.complete) alignCaption(activeFrame);
   if (activeFrame?.complete) resizeMobileGallery(activeFrame);
 
-  if (frames.length < 2) continue;
+  if (images.length < 2) continue;
+
+  const mobileGallery = window.matchMedia('(max-width: 768px)');
+  let touchStart = null;
+
+  gallery.addEventListener('pointerdown', (event) => {
+    if (!mobileGallery.matches || event.pointerType !== 'touch') return;
+    touchStart = { x: event.clientX, y: event.clientY };
+  }, { passive: true });
+
+  gallery.addEventListener('pointerup', (event) => {
+    if (!mobileGallery.matches || event.pointerType !== 'touch' || !touchStart) return;
+    const start = touchStart;
+    touchStart = null;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const rect = gallery.getBoundingClientRect();
+
+    if (Math.abs(dx) >= 35 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      showFrame(images.indexOf(activeFrame) + (dx < 0 ? 1 : -1));
+      return;
+    }
+
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+      const tapX = event.clientX - rect.left;
+      if (tapX <= rect.width * 0.25) showFrame(images.indexOf(activeFrame) - 1);
+      else if (tapX >= rect.width * 0.75) showFrame(images.indexOf(activeFrame) + 1);
+    }
+  }, { passive: true });
+
+  gallery.addEventListener('pointercancel', () => { touchStart = null; }, { passive: true });
 
   gallery.addEventListener(
     'pointermove',
     (event) => {
+      if (mobileGallery.matches) return;
       const x = Math.max(
         0,
         Math.min(1, event.offsetX / gallery.clientWidth),
       );
       const index = Math.min(
-        Math.trunc(x * frames.length),
-        frames.length - 1,
+        Math.trunc(x * images.length),
+        images.length - 1,
       );
 
       gallery.style.setProperty('--x', x);
       gallery.style.setProperty('--index', index + 1);
-      gallery.style.setProperty('--count', frames.length);
-
-      frames.forEach((frame, frameIndex) => {
-        frame.style.visibility = frameIndex === index ? 'visible' : 'hidden';
-      });
-      activeFrame = frames[index];
-      dots.forEach((dot, dotIndex) => dot.classList.toggle('is-active', dotIndex === index));
-      alignCaption(frames[index]);
-      resizeMobileGallery(frames[index]);
+      gallery.style.setProperty('--count', images.length);
+      showFrame(index);
     },
     true,
   );

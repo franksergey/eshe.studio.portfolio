@@ -12,16 +12,9 @@
 
 @font-face  {
   font-family: "Geist";
-  src: url("/Users/frank/Downloads/geist-font/GeistMono/webfonts/GeistMono-Light.woff2"), format("woff2");
+  src: url("./fonts/GeistMono-Light.woff2") format("woff2");
   font-display: swap;
-  font-weight: 100;
-}
-
-@font-face  {
-  font-family: "Supa";
-  src: url("/Users/frank/Downloads/geist-font/GeistMono/webfonts/noddef_supa-bakema_vsds.otf"), format("otf");
-  font-display: swap;
-  font-weight: 100;
+  font-weight: 300;
 }
 
 /* ————————————— variables ————————————— */
