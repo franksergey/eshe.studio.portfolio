@@ -46,6 +46,29 @@ document.addEventListener('click', (event) => {
   if (event.target.closest('.portfolio-editor-preview__cancel')) panel.classList.remove('is-open');
 });
 
+// Size editor dropdowns to their currently selected option.
+(() => {
+  const selects = [...document.querySelectorAll('.portfolio-editor-preview .project-tag select')];
+  if (!selects.length) return;
+
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  const resizeSelect = (select) => {
+    const style = getComputedStyle(select);
+    context.font = style.font;
+    const textWidth = context.measureText(select.selectedOptions[0]?.textContent.trim() || '').width;
+    const horizontalPadding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+    const borders = Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.borderRightWidth);
+    select.style.width = `${Math.ceil(textWidth + horizontalPadding + borders)}px`;
+  };
+
+  selects.forEach((select) => {
+    resizeSelect(select);
+    select.addEventListener('change', () => resizeSelect(select));
+  });
+  document.fonts?.ready.then(() => selects.forEach(resizeSelect));
+})();
+
 // Project id is read once; null if the attribute is missing or not an integer.
 const PROJECT_ID = (() => {
   const raw = document.querySelector('main[data-project-id]')?.dataset.projectId;
