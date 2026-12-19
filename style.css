@@ -140,7 +140,7 @@ body {
   input,
   textarea,
   select {
-    /* font-size: max(16px, 1em) !important; */
+    font-size: max(16px, 1em) !important;
   }
 }
 
@@ -411,6 +411,7 @@ button {
   box-shadow: 0 0 1em #0000001a;
 
   @media (max-width: 768px) {
+    font-size: 1.2em;
     position: fixed;
     top: 4em;
     width: 100%;
