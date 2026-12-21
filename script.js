@@ -67,6 +67,309 @@ document.addEventListener('click', (event) => {
     select.addEventListener('change', () => resizeSelect(select));
   });
   document.fonts?.ready.then(() => selects.forEach(resizeSelect));
+  document.addEventListener('portfolio:project-added', (event) => {
+    const newSelects = [...event.detail.row.querySelectorAll('.project-tag select')];
+    newSelects.forEach((select) => {
+      resizeSelect(select);
+      select.addEventListener('change', () => resizeSelect(select));
+    });
+    document.fonts?.ready.then(() => newSelects.forEach(resizeSelect));
+  });
+})();
+
+// Reorder project rows and their photos by dragging. Number handles support
+// touch; photo drags are horizontal so vertical page scrolling remains usable.
+(() => {
+  const projectList = document.querySelector('.portfolio-editor-preview .portfolio-project-list');
+  if (!projectList) return;
+
+  const rows = () => [...projectList.querySelectorAll(':scope > .portfolio-project-row:not([data-drag-source])')];
+  const renumber = () => rows().forEach((row, index) => {
+    row.querySelector('.portfolio-project-number').textContent = String(index + 1);
+  });
+  let drag = null;
+
+  const animateReflow = (container, selector, moveSlot) => {
+    const before = [...container.querySelectorAll(selector)]
+      .map((photo) => [photo, photo.getBoundingClientRect()]);
+    moveSlot();
+    before.forEach(([photo, oldRect]) => {
+      const newRect = photo.getBoundingClientRect();
+      const dx = oldRect.left - newRect.left;
+      const dy = oldRect.top - newRect.top;
+      if (dx || dy) {
+        photo.getAnimations().forEach((animation) => animation.cancel());
+        photo.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+          { duration: 150, easing: 'ease-out' },
+        );
+      }
+    });
+  };
+
+  const liftPhoto = (state) => {
+    const photo = state.item;
+    const rect = photo.getBoundingClientRect();
+    const style = getComputedStyle(photo);
+    const slot = document.createElement('span');
+    slot.className = 'portfolio-photo-drop-slot';
+    slot.style.width = `${rect.width}px`;
+    slot.style.height = `${rect.height}px`;
+    slot.style.flexBasis = `${rect.width}px`;
+    state.photos.insertBefore(slot, photo);
+
+    const preview = photo.cloneNode(true);
+    preview.classList.add('portfolio-photo-drag-preview');
+    preview.removeAttribute('srcset');
+    Object.assign(preview.style, {
+      position: 'fixed',
+      zIndex: '2000',
+      pointerEvents: 'none',
+      margin: '0',
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      objectFit: style.objectFit,
+      borderRadius: style.borderRadius,
+      boxShadow: style.boxShadow,
+      opacity: '1',
+      transform: 'scale(1.035)',
+      transition: 'transform 120ms ease-out',
+    });
+    document.body.append(preview);
+
+    state.slot = slot;
+    state.preview = preview;
+    state.grabX = state.startX - rect.left;
+    state.grabY = state.startY - rect.top;
+    state.originalDisplay = photo.style.display;
+    photo.dataset.dragSource = 'true';
+    photo.style.display = 'none';
+    state.active = true;
+  };
+
+  const liftProject = (state) => {
+    const row = state.item;
+    const rect = row.getBoundingClientRect();
+    const style = getComputedStyle(row);
+    const slot = document.createElement('li');
+    slot.className = 'portfolio-project-drop-slot';
+    slot.style.width = `${rect.width}px`;
+    slot.style.height = `${rect.height}px`;
+    row.parentElement.insertBefore(slot, row);
+
+    const preview = row.cloneNode(true);
+    preview.classList.remove('is-dragging');
+    preview.classList.add('portfolio-project-drag-preview');
+    Object.assign(preview.style, {
+      position: 'fixed',
+      zIndex: '2000',
+      pointerEvents: 'none',
+      margin: '0',
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      backgroundColor: getComputedStyle(row.closest('.portfolio-editor-preview')).backgroundColor,
+      borderBottom: style.borderBottom,
+      opacity: '1',
+      transform: 'scale(1.015)',
+      boxShadow: '0 0.6em 1.5em rgba(0, 0, 0, 0.14)',
+      transition: 'transform 120ms ease-out',
+    });
+    document.body.append(preview);
+
+    state.slot = slot;
+    state.preview = preview;
+    state.grabX = state.startX - rect.left;
+    state.grabY = state.startY - rect.top;
+    state.originalDisplay = row.style.display;
+    row.dataset.dragSource = 'true';
+    row.style.display = 'none';
+    state.active = true;
+  };
+
+  const movePhoto = (state, event) => {
+    state.preview.style.left = `${event.clientX - state.grabX}px`;
+    state.preview.style.top = `${event.clientY - state.grabY}px`;
+
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    if (target?.closest('.portfolio-project-add-photo')) {
+      if (state.slot.nextElementSibling !== target.closest('.portfolio-project-add-photo')) {
+        animateReflow(state.photos, ':scope > img:not([data-drag-source])', () => state.photos.insertBefore(state.slot, target.closest('.portfolio-project-add-photo')));
+      }
+      return;
+    }
+
+    const targetPhoto = target?.closest('.portfolio-project-photos > img:not([data-drag-source])');
+    if (!targetPhoto || targetPhoto.parentElement !== state.photos) return;
+    const rect = targetPhoto.getBoundingClientRect();
+    const insertAfter = event.clientX > rect.left + rect.width / 2;
+    const before = insertAfter ? targetPhoto.nextElementSibling : targetPhoto;
+    if (before === state.slot || (insertAfter && before === state.slot.nextElementSibling)) return;
+    animateReflow(state.photos, ':scope > img:not([data-drag-source])', () => state.photos.insertBefore(state.slot, before));
+  };
+
+  const dropPhoto = (state) => {
+    state.photos.insertBefore(state.item, state.slot);
+    state.item.style.display = state.originalDisplay;
+    delete state.item.dataset.dragSource;
+    state.slot.remove();
+    state.preview.remove();
+  };
+
+  const moveProject = (state, event) => {
+    state.preview.style.left = `${event.clientX - state.grabX}px`;
+    state.preview.style.top = `${event.clientY - state.grabY}px`;
+    const targetRow = document.elementFromPoint(event.clientX, event.clientY)?.closest('.portfolio-project-row:not([data-drag-source])');
+    if (!targetRow || targetRow.parentElement !== projectList) return;
+    const rect = targetRow.getBoundingClientRect();
+    const insertAfter = event.clientY > rect.top + rect.height / 2;
+    const before = insertAfter ? targetRow.nextElementSibling : targetRow;
+    if (before === state.slot || (insertAfter && before === state.slot.nextElementSibling)) return;
+    animateReflow(projectList, ':scope > .portfolio-project-row:not([data-drag-source])', () => projectList.insertBefore(state.slot, before));
+    renumber();
+  };
+
+  const dropProject = (state) => {
+    projectList.insertBefore(state.item, state.slot);
+    state.item.style.display = state.originalDisplay;
+    delete state.item.dataset.dragSource;
+    state.slot.remove();
+    state.preview.remove();
+    renumber();
+  };
+
+  const createProjectRow = () => {
+    const row = document.createElement('li');
+    row.className = 'portfolio-project-row is-new-project';
+    row.innerHTML = `
+      <span class="portfolio-project-number" aria-label="Перетащить проект" title="Перетащить проект"></span>
+      <div class="portfolio-project-content">
+        <input class="portfolio-project-name-input" type="text" placeholder="Название проекта" aria-label="Название проекта">
+        <div class="project-tag">
+          <label>Вид
+            <select aria-label="Вид проекта">
+              <option selected>Вертикальный</option>
+              <option>Горизонтальный</option>
+            </select>
+          </label>
+          <label>Размер
+            <select aria-label="Размер проекта">
+              <option selected>Стандартный</option>
+              <option>Маленький</option>
+            </select>
+          </label>
+        </div>
+        <label class="portfolio-project-description">
+          <span>Текст</span>
+          <textarea rows="1" placeholder="Описание проекта" aria-label="Описание проекта"></textarea>
+        </label>
+        <div class="portfolio-project-photos" aria-label="Фотографии проекта">
+          <input class="portfolio-project-file-input" type="file" accept="image/*" multiple hidden>
+          <button class="portfolio-project-add-photo" type="button" aria-label="Добавить фото">
+            <img src="media/icon-add-wishlist.svg" alt="">
+          </button>
+        </div>
+      </div>`;
+    projectList.append(row);
+    renumber();
+    document.dispatchEvent(new CustomEvent('portfolio:project-added', { detail: { row } }));
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    row.querySelector('.portfolio-project-name-input').focus({ preventScroll: true });
+  };
+
+  projectList.closest('.portfolio-editor-preview').addEventListener('click', (event) => {
+    if (event.target.closest('.portfolio-editor-preview__add')) {
+      createProjectRow();
+      return;
+    }
+    const addPhoto = event.target.closest('.portfolio-project-add-photo');
+    if (addPhoto) {
+      const gallery = addPhoto.closest('.portfolio-project-photos');
+      if (!gallery) return;
+      let picker = gallery.querySelector('.portfolio-project-file-input');
+      if (!picker) {
+        picker = document.createElement('input');
+        picker.className = 'portfolio-project-file-input';
+        picker.type = 'file';
+        picker.accept = 'image/*';
+        picker.multiple = true;
+        picker.hidden = true;
+        gallery.insertBefore(picker, addPhoto);
+      }
+      picker.click();
+    }
+  });
+
+  projectList.addEventListener('change', (event) => {
+    const picker = event.target.closest('.portfolio-project-file-input');
+    if (!picker) return;
+    const gallery = picker.closest('.portfolio-project-photos');
+    [...picker.files].forEach((file) => {
+      if (!file.type.startsWith('image/')) return;
+      const photo = document.createElement('img');
+      photo.src = URL.createObjectURL(file);
+      photo.alt = file.name;
+      gallery.insertBefore(photo, gallery.querySelector('.portfolio-project-add-photo'));
+    });
+    gallery.setAttribute('aria-label', `${gallery.querySelectorAll(':scope > img').length} фотографий`);
+    picker.value = '';
+  });
+
+  projectList.addEventListener('dragstart', (event) => event.preventDefault());
+
+  projectList.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const number = event.target.closest('.portfolio-project-number');
+    const photo = event.target.closest('.portfolio-project-photos > img');
+    if (!number && !photo) return;
+
+    drag = {
+      item: number ? number.closest('.portfolio-project-row') : photo,
+      mode: number ? 'project' : 'photo',
+      photos: photo?.parentElement,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+    };
+  });
+
+  document.addEventListener('pointermove', (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+
+    if (!drag.active) {
+      const passedThreshold = drag.mode === 'photo'
+        ? Math.abs(dx) >= 8 && Math.abs(dx) > Math.abs(dy)
+        : Math.hypot(dx, dy) >= 8;
+      if (!passedThreshold) return;
+      if (drag.mode === 'photo') liftPhoto(drag);
+      else liftProject(drag);
+    }
+
+    event.preventDefault();
+    if (drag.mode === 'photo') movePhoto(drag, event);
+    else moveProject(drag, event);
+  }, { passive: false });
+
+  const finishDrag = (event) => {
+    if (!drag || (event && drag.pointerId !== event.pointerId)) return;
+    if (!drag.active) {
+      drag = null;
+      return;
+    }
+    if (drag.mode === 'photo') dropPhoto(drag);
+    else dropProject(drag);
+    drag = null;
+  };
+
+  document.addEventListener('pointerup', finishDrag);
+  document.addEventListener('pointercancel', finishDrag);
+  renumber();
 })();
 
 // Project id is read once; null if the attribute is missing or not an integer.
